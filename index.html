@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Words</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1a1a2e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px;
+      user-select: none;
+    }
+    h1 {
+      font-size: 2.5rem;
+      margin: 10px 0 20px;
+      letter-spacing: 2px;
+      color: #fff;
+    }
+    #board {
+      display: grid;
+      grid-template-rows: repeat(6, 1fr);
+      gap: 5px;
+      margin-bottom: 20px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
+    }
+    .tile {
+      width: 58px;
+      height: 58px;
+      border: 2px solid #3a3a5c;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      background: #16213e;
+      transition: all 0.2s;
+    }
+    .tile.filled { border-color: #565672; }
+    .tile.correct { background: #538d4e; border-color: #538d4e; }
+    .tile.present { background: #b59f3b; border-color: #b59f3b; }
+    .tile.absent { background: #3a3a5c; border-color: #3a3a5c; }
+    .tile.flip { animation: flip 0.5s ease; }
+    @keyframes flip {
+      0% { transform: rotateX(0); }
+      50% { transform: rotateX(90deg); }
+      100% { transform: rotateX(0); }
+    }
+    #keyboard {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .kb-row {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+    }
+    .key {
+      background: #818384;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      font-size: 1rem;
+      font-weight: bold;
+      padding: 14px 10px;
+      min-width: 32px;
+      cursor: pointer;
+      text-transform: uppercase;
+    }
+    .key.wide { min-width: 55px; font-size: 0.85rem; }
+    .key.correct { background: #538d4e; }
+    .key.present { background: #b59f3b; }
+    .key.absent { background: #3a3a5c; }
+    #message {
+      height: 30px;
+      margin: 10px 0;
+      font-weight: bold;
+      color: #fff;
+      text-align: center;
+    }
+    #stats {
+      margin-top: 15px;
+      font-size: 0.9rem;
+      color: #aaa;
+    }
+    #newGame {
+      margin-top: 12px;
+      padding: 12px 28px;
+      background: #538d4e;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+      display: none;
+    }
+    #newGame:active { transform: scale(0.97); }
+    @media (max-width: 400px) {
+      .tile { width: 52px; height: 52px; font-size: 1.8rem; }
+      h1 { font-size: 2rem; }
+    }
+  </style>
+</head>
+<body>
+  <h1>WORDS</h1>
+  <div id="message"></div>
+  <div id="board"></div>
+  <div id="keyboard"></div>
+  <button id="newGame">New Game</button>
+  <div id="stats"></div>
+
+  <script src="words.js"></script>
+  <script>
+    const ROWS = 6;
+    const COLS = 5;
+    let currentRow = 0;
+    let currentCol = 0;
+    let gameOver = false;
+    let targetWord = '';
+    const board = [];
+    const keyStates = {};
+
+    function pickWord() {
+      return ANSWER_WORDS[Math.floor(Math.random() * ANSWER_WORDS.length)];
+    }
+
+    function init() {
+      const boardEl = document.getElementById('board');
+      for (let r = 0; r < ROWS; r++) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        board[r] = [];
+        for (let c = 0; c < COLS; c++) {
+          const tile = document.createElement('div');
+          tile.className = 'tile';
+          row.appendChild(tile);
+          board[r][c] = tile;
+        }
+        boardEl.appendChild(row);
+      }
+
+      createKeyboard();
+      document.getElementById('newGame').onclick = startNewGame;
+      loadStats();
+      document.addEventListener('keydown', handleKey);
+      startNewGame();
+    }
+
+    function startNewGame() {
+      targetWord = pickWord();
+      currentRow = 0;
+      currentCol = 0;
+      gameOver = false;
+      document.getElementById('message').textContent = '';
+      document.getElementById('newGame').style.display = 'none';
+
+      // Clear board
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const tile = board[r][c];
+          tile.textContent = '';
+          tile.className = 'tile';
+        }
+      }
+
+      // Reset keyboard colors
+      document.querySelectorAll('.key').forEach(btn => {
+        btn.classList.remove('correct', 'present', 'absent');
+      });
+      for (const k in keyStates) delete keyStates[k];
+    }
+
+    function createKeyboard() {
+      const keys = [
+        ['q','w','e','r','t','y','u','i','o','p'],
+        ['a','s','d','f','g','h','j','k','l'],
+        ['enter','z','x','c','v','b','n','m','back']
+      ];
+      const kb = document.getElementById('keyboard');
+      keys.forEach(rowKeys => {
+        const row = document.createElement('div');
+        row.className = 'kb-row';
+        rowKeys.forEach(k => {
+          const btn = document.createElement('button');
+          btn.className = 'key' + (k.length > 1 ? ' wide' : '');
+          btn.textContent = k === 'back' ? '⌫' : k;
+          btn.dataset.key = k;
+          btn.onclick = () => handleInput(k);
+          row.appendChild(btn);
+        });
+        kb.appendChild(row);
+      });
+    }
+
+    function handleKey(e) {
+      if (gameOver) return;
+      const key = e.key.toLowerCase();
+      if (key === 'enter') handleInput('enter');
+      else if (key === 'backspace') handleInput('back');
+      else if (/^[a-z]$/.test(key)) handleInput(key);
+    }
+
+    function handleInput(key) {
+      if (gameOver) return;
+      if (key === 'enter') {
+        submitGuess();
+      } else if (key === 'back') {
+        if (currentCol > 0) {
+          currentCol--;
+          board[currentRow][currentCol].textContent = '';
+          board[currentRow][currentCol].classList.remove('filled');
+        }
+      } else if (currentCol < COLS) {
+        board[currentRow][currentCol].textContent = key;
+        board[currentRow][currentCol].classList.add('filled');
+        currentCol++;
+      }
+    }
+
+    function submitGuess() {
+      if (currentCol < COLS) {
+        showMessage('Not enough letters');
+        return;
+      }
+      let guess = '';
+      for (let c = 0; c < COLS; c++) {
+        guess += board[currentRow][c].textContent.toLowerCase();
+      }
+      if (!VALID_WORDS.has(guess)) {
+        showMessage('Not in word list');
+        return;
+      }
+      const result = checkGuess(guess);
+      animateRow(currentRow, result);
+      updateKeyboard(guess, result);
+      if (guess === targetWord) {
+        gameOver = true;
+        showMessage('Great! You got it!');
+        updateStats(true);
+        document.getElementById('newGame').style.display = 'inline-block';
+      } else if (currentRow === ROWS - 1) {
+        gameOver = true;
+        showMessage('The word was ' + targetWord.toUpperCase());
+        updateStats(false);
+        document.getElementById('newGame').style.display = 'inline-block';
+      } else {
+        currentRow++;
+        currentCol = 0;
+      }
+    }
+
+    function checkGuess(guess) {
+      const result = Array(COLS).fill('absent');
+      const targetArr = targetWord.split('');
+      const guessArr = guess.split('');
+      // First pass: correct
+      for (let i = 0; i < COLS; i++) {
+        if (guessArr[i] === targetArr[i]) {
+          result[i] = 'correct';
+          targetArr[i] = null;
+          guessArr[i] = null;
+        }
+      }
+      // Second pass: present
+      for (let i = 0; i < COLS; i++) {
+        if (guessArr[i] && targetArr.includes(guessArr[i])) {
+          result[i] = 'present';
+          targetArr[targetArr.indexOf(guessArr[i])] = null;
+        }
+      }
+      return result;
+    }
+
+    function animateRow(row, result) {
+      for (let c = 0; c < COLS; c++) {
+        setTimeout(() => {
+          const tile = board[row][c];
+          tile.classList.add('flip');
+          setTimeout(() => {
+            tile.classList.add(result[c]);
+          }, 250);
+        }, c * 150);
+      }
+    }
+
+    function updateKeyboard(guess, result) {
+      for (let i = 0; i < COLS; i++) {
+        const letter = guess[i];
+        const state = result[i];
+        const current = keyStates[letter];
+        if (!current || (state === 'correct') || (state === 'present' && current === 'absent')) {
+          keyStates[letter] = state;
+          const btn = document.querySelector(`[data-key="${letter}"]`);
+          if (btn) {
+            btn.classList.remove('correct', 'present', 'absent');
+            btn.classList.add(state);
+          }
+        }
+      }
+    }
+
+    function showMessage(msg) {
+      const el = document.getElementById('message');
+      el.textContent = msg;
+      setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 2000);
+    }
+
+    function loadStats() {
+      const stats = JSON.parse(localStorage.getItem('wordsStats') || '{"played":0,"wins":0,"streak":0}');
+      document.getElementById('stats').textContent = 
+        `Played: ${stats.played} | Wins: ${stats.wins} | Streak: ${stats.streak}`;
+    }
+
+    function updateStats(won) {
+      const stats = JSON.parse(localStorage.getItem('wordsStats') || '{"played":0,"wins":0,"streak":0}');
+      stats.played++;
+      if (won) {
+        stats.wins++;
+        stats.streak++;
+      } else {
+        stats.streak = 0;
+      }
+      localStorage.setItem('wordsStats', JSON.stringify(stats));
+      loadStats();
+    }
+
+    // Service worker registration
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(console.error);
+    }
+
+    init();
+  </script>
+</body>
+</html>
